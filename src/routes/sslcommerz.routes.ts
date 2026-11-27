@@ -272,7 +272,8 @@ router.post(
       );
 
       const result = (await gatewayResponse.json()) as Record<string, unknown>;
-      const gatewayUrl = asString(result.gatewayPageURL);
+      // SSLCommerz er response field name "GatewayPageURL" (capital G).
+      const gatewayUrl = asString(result.GatewayPageURL || result.gatewayPageURL);
 
       if (asString(result.status).toUpperCase() !== "SUCCESS" || !gatewayUrl) {
         await payments.updateOne(
