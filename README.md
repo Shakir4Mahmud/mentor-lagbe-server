@@ -245,7 +245,7 @@ The test suite uses in-memory request/response stubs — it does not connect to 
 4. Health check path: `/api/health`.
 5. After changing `CLIENT_URL`, `JWT_SECRET` or Stripe keys, restart/redeploy the service.
 
-> Keep `JWT_SECRET` identical in the client and server, otherwise every authenticated request is rejected.
+> Keep `JWT_SECRET` identical in the client and server, otherwise every authenticated request is rejected. When rotating it, update Vercel and Render **at the same time** and redeploy both.
 
 ---
 
