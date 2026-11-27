@@ -3,28 +3,9 @@ import Stripe from "stripe";
 import { usersCollection, paymentsCollection } from "../config/db";
 import { verifyToken } from "../middleware/auth";
 import { AuthRequest } from "../types";
+import { getPlan } from "../config/plans";
 
 const router = Router();
-
-type PlanInfo = {
-  name: string;
-  description: string;
-  prices: Record<string, number>;
-};
-
-// Role dekhe plan thik hobe, client theke dam ashbe na
-const plans: Record<string, PlanInfo> = {
-  student: {
-    name: "Pro Student",
-    description: "Priority booking, Pro badge and unlimited saved tuitions",
-    prices: { bdt: 99, usd: 1 },
-  },
-  tutor: {
-    name: "Pro Tutor",
-    description: "Unlimited tuition posts and a verified badge",
-    prices: { bdt: 499, usd: 5 },
-  },
-};
 
 function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -69,7 +50,12 @@ router.post(
         return;
       }
 
-      const plan = plans[user.role];
+      const plan = getPlan(user.role);
+      if (!plan) {
+        res.status(403).json({ message: "Invalid account role" });
+        return;
+      }
+
       const currency = getCurrency();
       const price = plan.prices[currency];
 

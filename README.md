@@ -15,7 +15,7 @@ This service is designed to run as a long-lived process (Render, Railway, VM). I
 - [Local development](#local-development)
 - [Authentication & roles](#authentication--roles)
 - [API reference](#api-reference)
-- [Payments (Stripe test mode)](#payments-stripe-test-mode)
+- [Payments (Stripe + SSLCommerz)](#payments-stripe--sslcommerz)
 - [Database](#database)
 - [Scripts](#scripts)
 - [Deployment (Render)](#deployment-render)
@@ -32,7 +32,7 @@ This service is designed to run as a long-lived process (Render, Railway, VM). I
 | Language | TypeScript (compiled to `dist/`) |
 | Database | MongoDB Atlas via the official `mongodb` driver |
 | Auth bridge | `jsonwebtoken` — verifies JWTs issued by the client |
-| Payments | Stripe Checkout (test mode) |
+| Payments | Stripe Checkout (test mode) + SSLCommerz (sandbox by default) |
 | CORS | `cors`, restricted to `CLIENT_URL` |
 | Hosting | Render |
 
@@ -87,8 +87,12 @@ Copy `.env.example` to `.env` and fill in the values.
 | `MONGODB_URI` | Yes | MongoDB Atlas connection string | `mongodb+srv://user:pass@cluster.mongodb.net/MentorLagbe` |
 | `CLIENT_URL` | Yes | Allowed CORS origin and Stripe redirect base | `http://localhost:3000` / Vercel URL |
 | `JWT_SECRET` | Yes | Must match the client's `JWT_SECRET` | 64 random characters |
-| `STRIPE_SECRET_KEY` | Yes | Stripe **test** secret key | `sk_test_…` |
+| `STRIPE_SECRET_KEY` | Yes | Stripe **test** secret key — never `sk_live_…` | `sk_test_…` |
 | `STRIPE_CURRENCY` | No | `bdt` (default) or `usd` | `bdt` |
+| `SERVER_URL` | No | Exact public server origin for SSLCommerz IPN (Render sets `RENDER_EXTERNAL_URL`) | `https://…onrender.com` |
+| `SSLCOMMERZ_STORE_ID` | No | SSLCommerz store ID; routes return `503` without it | `testbox…` |
+| `SSLCOMMERZ_STORE_PASSWORD` | No | SSLCommerz store password (server-only) | — |
+| `SSLCOMMERZ_MODE` | No | `sandbox` (default) or `live` | `sandbox` |
 
 > `.env.example` is committed; real `.env` files are ignored.
 
@@ -190,25 +194,39 @@ All routes are mounted under `/api`.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/payments/create-checkout-session` | Create a Stripe Checkout session |
-| POST | `/api/payments/verify` | Verify payment and upgrade plan |
+| POST | `/api/payments/create-checkout-session` | Create a Stripe Checkout session (test) |
+| POST | `/api/payments/verify` | Verify Stripe payment and upgrade plan |
+| POST | `/api/payments/ssl/create` | Start SSLCommerz checkout (needs store keys) |
+| POST | `/api/payments/ssl/validate` | Validate gateway `val_id` after browser callback |
+| POST | `/api/payments/ssl/ipn` | Server-to-server callback; activates plan idempotently |
 
 Unauthorized requests return `401`; wrong-role requests return `403`.
 
 ---
 
-## Payments (Stripe test mode)
+## Payments (Stripe + SSLCommerz)
 
-- Plans and prices are defined **server-side** in `src/routes/payment.routes.ts`:
-  - `student` → **Pro Student**, 99 BDT (`1 USD`)
-  - `tutor` → **Pro Tutor**, 499 BDT (`5 USD`)
-- The client sends no amount; the server derives currency and price from `STRIPE_CURRENCY` and the user's role.
-- Checkout metadata carries `userEmail`, `userRole` and `planName`.
+- Prices live in `src/config/plans.ts` and are **never trusted from the client**:
+  - `student` → **Pro Student**, 99 BDT (`1 USD` on Stripe)
+  - `tutor` → **Pro Tutor**, 199 BDT (`2 USD` on Stripe)
+- Pro is a one-time activation, not an auto-renewing subscription.
+
+### Stripe (test mode)
+
+- `STRIPE_SECRET_KEY` must stay `sk_test_…`; `STRIPE_CURRENCY` is `bdt` by default.
 - `success_url` → `<CLIENT_URL>/payment/success?session_id={CHECKOUT_SESSION_ID}`; `cancel_url` → `<CLIENT_URL>/payment/cancel`.
-- Verification retrieves the session from Stripe, requires `payment_status === "paid"` and a metadata email matching the authenticated user, records the payment once (unique `stripeSessionId`, duplicate-key errors ignored) and sets the user's plan to `pro`.
-- Keys and sessions are test-mode (`sk_test_…`, `cs_test_…`, `pi_…`). Test card: `4242 4242 4242 4242`.
+- Verification retrieves the session, requires `payment_status === "paid"` and metadata email matching the signed-in user, records the payment once (unique partial index on `stripeSessionId`) and sets `plan: "pro"`.
+- Test card: `4242 4242 4242 4242`, any future expiry, CVC `123`. No real money is charged.
 
-> Limitation: there is no webhook. If the client never reaches the success page, plan activation is not automatic. Adding a webhook is the next recommended improvement.
+### SSLCommerz (sandbox by default)
+
+- Routes return `503` until `SSLCOMMERZ_STORE_ID` + `SSLCOMMERZ_STORE_PASSWORD` are set. The client also hides the option until `NEXT_PUBLIC_SSLCOMMERZ_ENABLED=true` is deployed.
+- `/ssl/create` writes a `pending` payment with a unique `sslcommerzTranId`, then calls the hosted checkout API. IPN URL is derived from `SERVER_URL` / `RENDER_EXTERNAL_URL`.
+- Success callback goes to `<CLIENT_URL>/payment/ssl-success`; the browser then calls `/ssl/validate` with `tran_id` + `val_id`. The server validates `val_id` against the gateway, checks transaction ID, amount and currency, then activates the plan.
+- `/ssl/ipn` performs the same validation server-to-server. Both paths are idempotent: an already-paid record returns success without reactivating.
+- Use sandbox credentials first; switch `SSLCOMMERZ_MODE=live` only with approved live store credentials.
+
+> Stripe still relies on the browser reaching the success page; SSLCommerz has both IPN and browser validation. A Stripe webhook remains a future improvement.
 
 ---
 
@@ -254,5 +272,7 @@ The test suite uses in-memory request/response stubs — it does not connect to 
 - CORS accepts only `CLIENT_URL`.
 - JWTs are verified on every protected route; roles come from MongoDB.
 - Payment amounts are never trusted from the client.
+- Every request gets an `x-request-id` (client value or generated UUID) and a one-line JSON log with method, path, status and duration — useful in the Render log viewer.
+- SSLCommerz `val_id` is verified against the gateway API; browser callback data alone never activates a plan.
 - There is currently no global rate limiter or security-header middleware; add them before exposing the API to untrusted high-volume traffic.
 - Stripe webhook signature verification is not implemented (no webhook endpoint exists).
