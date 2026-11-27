@@ -15,14 +15,17 @@ const router = Router();
 const freePostLimit = 2;
 
 const allowedSubjects = [
-  "Mathematics",
+  "Arts",
+  "Commerce",
+  "Science",
+  "Bangla",
+  "English",
+  "ICT",
   "Physics",
   "Chemistry",
+  "Higher Math",
   "Biology",
-  "Programming",
-  "English",
-  "IELTS",
-  "Science",
+  "Mathematics",
 ];
 
 const allowedClassLevels = [
