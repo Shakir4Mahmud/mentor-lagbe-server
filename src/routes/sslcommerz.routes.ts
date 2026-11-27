@@ -43,8 +43,8 @@ function getConfig(): SslConfig | null {
     mode,
     baseUrl:
       mode === "live"
-        ? "https://sslcommerz.com"
-        : "https://sandboxsslcommerz.com",
+        ? "https://securepay.sslcommerz.com"
+        : "https://sandbox.sslcommerz.com",
   };
 }
 
