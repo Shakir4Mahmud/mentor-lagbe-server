@@ -1,12 +1,18 @@
 import { Router, Response } from "express";
+import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import {
   usersCollection,
   tuitionsCollection,
   paymentsCollection,
+  bkashPaymentsCollection,
 } from "../config/db";
 import { verifyToken, verifyAdmin } from "../middleware/auth";
 import { AuthRequest } from "../types";
+import {
+  recordBkashApproval,
+  serializeBkashRequest,
+} from "./bkash.routes";
 
 const router = Router();
 
@@ -376,6 +382,122 @@ router.get(
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to load transactions" });
+    }
+  }
+);
+
+// GET /api/admin/bkash/payments  (manual Send Money requests)
+router.get(
+  "/bkash/payments",
+  verifyToken,
+  verifyAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const requests = await bkashPaymentsCollection();
+      const list = await requests.find({}).sort({ createdAt: -1 }).toArray();
+
+      res.json({
+        requests: list.map((item) => serializeBkashRequest(item)),
+      });
+    } catch (error) {
+      console.error("Could not load bKash requests", error);
+      res.status(500).json({ message: "Failed to load bKash payments" });
+    }
+  }
+);
+
+// PATCH /api/admin/bkash/payments/:id/approval
+// Approve activates Pro and writes a paid record to the payments ledger.
+router.patch(
+  "/bkash/payments/:id/approval",
+  verifyToken,
+  verifyAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const admin = req.user;
+      if (!admin) {
+        res.status(401).json({ message: "Unauthorized" });
+        return;
+      }
+
+      const id = String(req.params.id);
+      if (!ObjectId.isValid(id)) {
+        res.status(400).json({ message: "Invalid payment id" });
+        return;
+      }
+
+      const status = String(req.body.status || "");
+      if (status !== "approved" && status !== "rejected") {
+        res
+          .status(400)
+          .json({ message: "Status must be approved or rejected" });
+        return;
+      }
+
+      const requests = await bkashPaymentsCollection();
+      const objectId = new ObjectId(id);
+      const current = await requests.findOne({ _id: objectId });
+
+      if (!current) {
+        res.status(404).json({ message: "Payment request not found" });
+        return;
+      }
+
+      if (String(current.status || "pending") !== "pending") {
+        res.status(400).json({ message: "This request was already reviewed" });
+        return;
+      }
+
+      if (status === "approved") {
+        const transactionId = "BK-" + randomUUID().replace(/-/g, "").slice(0, 12);
+
+        // Atomic claim: only one admin can approve a pending request.
+        const claimed = await requests.findOneAndUpdate(
+          { _id: objectId, status: "pending" },
+          {
+            $set: {
+              status: "approved",
+              reviewedAt: new Date(),
+              reviewedBy: admin.email,
+              transactionId,
+            },
+          },
+          { returnDocument: "after" }
+        );
+
+        if (!claimed) {
+          res.status(400).json({ message: "This request was already reviewed" });
+          return;
+        }
+
+        await recordBkashApproval(current, transactionId);
+        res.json({
+          message: "bKash payment approved",
+          transactionId,
+        });
+        return;
+      }
+
+      const result = await requests.updateOne(
+        { _id: objectId, status: "pending" },
+        {
+          $set: {
+            status: "rejected",
+            reviewedAt: new Date(),
+            reviewedBy: admin.email,
+          },
+        }
+      );
+
+      if (result.matchedCount === 0) {
+        res.status(400).json({ message: "This request was already reviewed" });
+        return;
+      }
+
+      res.json({ message: "bKash payment rejected" });
+    } catch (error) {
+      console.error("Could not review bKash request", error);
+      res.status(500).json({ message: "Failed to review bKash payment" });
     }
   }
 );

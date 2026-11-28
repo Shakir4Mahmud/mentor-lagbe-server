@@ -11,6 +11,7 @@ import bookmarkRoutes from "./routes/bookmark.routes";
 import tutorRoutes from "./routes/tutor.routes";
 import adminRoutes from "./routes/admin.routes";
 import paymentRoutes from "./routes/payment.routes";
+import bkashRoutes from "./routes/bkash.routes";
 import sslRoutes from "./routes/sslcommerz.routes";
 import reviewRoutes from "./routes/review.routes";
 
@@ -122,6 +123,9 @@ app.use("/api/admin", sensitiveLimit, adminRoutes);
 
 // All payment routes (Stripe + SSLCommerz) share one strict limiter.
 app.use("/api/payments", sensitiveLimit);
+
+// Manual bKash Send Money requests + admin approval (shares payment limiter).
+app.use("/api/payments/bkash", bkashRoutes);
 
 // SSLCommerz (sandbox by default). Returns 503 until store keys are set.
 app.use("/api/payments/ssl", sslRoutes);

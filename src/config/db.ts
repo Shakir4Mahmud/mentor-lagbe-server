@@ -42,3 +42,9 @@ export async function paymentsCollection() {
   const db = await connectDB();
   return db.collection("payments");
 }
+
+// Manual bKash Send Money requests that wait for admin approval.
+export async function bkashPaymentsCollection() {
+  const db = await connectDB();
+  return db.collection("bkashPayments");
+}
