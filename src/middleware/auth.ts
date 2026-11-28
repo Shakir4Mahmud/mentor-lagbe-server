@@ -20,12 +20,22 @@ export async function verifyToken(
   const secret = process.env.JWT_SECRET;
 
   if (!secret) {
-    res.status(500).json({ message: "JWT_SECRET is missing in .env" });
+    console.error("JWT_SECRET is missing");
+    res.status(500).json({ message: "Auth service unavailable" });
     return;
   }
 
   try {
-    const decoded = jwt.verify(token, secret) as { email: string };
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ["HS256"],
+      issuer: process.env.JWT_ISSUER || "mentorlagbe",
+      audience: process.env.JWT_AUDIENCE || "mentorlagbe-api",
+    }) as { email?: string };
+
+    if (typeof decoded.email !== "string" || decoded.email === "") {
+      res.status(401).json({ message: "Unauthorized: invalid token" });
+      return;
+    }
 
     // role database theke ni, token theke na
     const users = await usersCollection();

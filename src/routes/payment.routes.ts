@@ -95,10 +95,8 @@ router.post(
 
       res.json({ url: session.url });
     } catch (error) {
-      const err = error as Error;
-      res
-        .status(500)
-        .json({ message: "Could not start checkout. " + err.message });
+      console.error("Stripe checkout failed", error);
+      res.status(500).json({ message: "Could not start checkout" });
     }
   }
 );
@@ -160,6 +158,22 @@ router.post(
         currency = session.currency;
       }
 
+      // Metadata/amount tamper kora hole Pro activate korbo na.
+      const expectedPlan = getPlan(user.role);
+      if (!expectedPlan || metadata?.userRole !== user.role) {
+        res.status(403).json({ message: "Invalid payment session" });
+        return;
+      }
+
+      const expectedAmountCents = expectedPlan.prices[getCurrency()] * 100;
+      if (
+        currency !== getCurrency() ||
+        session.amount_total !== expectedAmountCents
+      ) {
+        res.status(400).json({ message: "Payment amount mismatch" });
+        return;
+      }
+
       let planName = "Pro";
       if (metadata && metadata.planName) {
         planName = metadata.planName;
@@ -215,10 +229,8 @@ router.post(
 
       res.json({ message: "Payment verified", payment: savedPayment });
     } catch (error) {
-      const err = error as Error;
-      res
-        .status(500)
-        .json({ message: "Could not verify payment. " + err.message });
+      console.error("Stripe verification failed", error);
+      res.status(500).json({ message: "Could not verify payment" });
     }
   }
 );

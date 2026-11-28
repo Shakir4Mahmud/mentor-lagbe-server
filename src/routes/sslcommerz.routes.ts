@@ -162,11 +162,14 @@ async function finalizePayment(
 }
 
 function errorResponse(res: Response, error: unknown) {
-  const err = error as SslError;
-  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
-  res.status(status).json({
-    message: err.message || "Could not process the SSLCommerz payment",
-  });
+  if (error instanceof SslError) {
+    res.status(error.status).json({ message: error.message });
+    return;
+  }
+
+  // Unexpected gateway/network errors must not expose internals to the client.
+  console.error("SSLCommerz error", error);
+  res.status(500).json({ message: "Could not process the SSLCommerz payment" });
 }
 
 // POST /api/payments/ssl/create — shuru kore pending record + gateway URL
@@ -286,6 +289,16 @@ router.post(
             "SSLCommerz did not return a payment link",
         });
         return;
+      }
+
+      // Gateway response-e diya random site-e redirect korte dibo na.
+      const gatewayHost = new URL(config.baseUrl).hostname;
+      const redirectUrl = new URL(gatewayUrl);
+      if (
+        redirectUrl.protocol !== "https:" ||
+        redirectUrl.hostname !== gatewayHost
+      ) {
+        throw new SslError("Gateway returned an invalid payment link", 502);
       }
 
       res.json({ url: gatewayUrl, tranId });

@@ -1,6 +1,8 @@
 import express, { Request, Response, NextFunction } from "express";
 import { randomUUID } from "node:crypto";
 import cors from "cors";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import { connectDB } from "./config/db";
 import tuitionRoutes from "./routes/tuition.routes";
 import statsRoutes from "./routes/stats.routes";
@@ -13,6 +15,13 @@ import sslRoutes from "./routes/sslcommerz.routes";
 import reviewRoutes from "./routes/review.routes";
 
 const app = express();
+
+// Render/Vercel terminate TLS before traffic reaches Express. Without this,
+// rate limiter/secure cookies see the proxy IP instead of the real client.
+app.set("trust proxy", 1);
+
+// Standard security headers (nosniff, HSTS, frame guard, referrer policy...).
+app.use(helmet());
 
 // Structured request logs with a request ID (Render log viewer friendly).
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -36,17 +45,46 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+const allowedOrigins = String(process.env.CLIENT_URL || "http://localhost:3000")
+  .split(",")
+  .map((value) => value.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: clientUrl,
+    origin: (origin, callback) => {
+      // Requests without an Origin (health checks, server-to-server) are fine;
+      // browser requests must match CLIENT_URL exactly.
+      if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error("Origin not allowed"));
+    },
     credentials: true,
   })
 );
-app.use(express.json());
+
+// Basic flood protection for the whole API; stricter limits on admin/payments.
+app.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+  })
+);
+
+const sensitiveLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+
+app.use(express.json({ limit: "1mb" }));
 // SSLCommerz IPN posts form-encoded data.
-app.use(express.urlencoded({ extended: false }));
+app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
 // Home route
 app.get("/", (req: Request, res: Response) => {
@@ -80,7 +118,10 @@ app.use("/api/bookmarks", bookmarkRoutes);
 app.use("/api/tutor", tutorRoutes);
 
 // Admin routes (stats, users, tuitions, transactions)
-app.use("/api/admin", adminRoutes);
+app.use("/api/admin", sensitiveLimit, adminRoutes);
+
+// All payment routes (Stripe + SSLCommerz) share one strict limiter.
+app.use("/api/payments", sensitiveLimit);
 
 // SSLCommerz (sandbox by default). Returns 503 until store keys are set.
 app.use("/api/payments/ssl", sslRoutes);
@@ -96,9 +137,13 @@ app.use((req: Request, res: Response) => {
   res.status(404).json({ message: "Route not found" });
 });
 
-// Error handler
+// Error handler — details go to logs, never to the browser.
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  res.status(500).json({ message: err.message || "Something went wrong" });
+  console.error("Unhandled server error", {
+    path: req.originalUrl,
+    message: err.message,
+  });
+  res.status(500).json({ message: "Something went wrong" });
 });
 
 export default app;
