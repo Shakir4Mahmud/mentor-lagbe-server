@@ -89,7 +89,7 @@ app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
 // Home route
 app.get("/", (req: Request, res: Response) => {
-  res.json({ message: "MentorLagbe server is running" });
+  res.json({ message: "GuruLagbe server is running" });
 });
 
 // Health check
