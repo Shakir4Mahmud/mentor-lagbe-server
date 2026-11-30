@@ -1,6 +1,6 @@
-# GuruLagbe — Server
+# MentorLagbe — Server
 
-REST API for the GuruLagbe tuition/mentorship platform. Built with **Express 5 + TypeScript + MongoDB + JWT + Stripe**. The Next.js client lives in a separate repository: [`mentor-lagbe-client`](https://github.com/Shakir4Mahmud/mentor-lagbe-client).
+REST API for the MentorLagbe tuition/mentorship platform. Built with **Express 5 + TypeScript + MongoDB + JWT + Stripe**. The Next.js client lives in a separate repository: [`mentor-lagbe-client`](https://github.com/Shakir4Mahmud/mentor-lagbe-client).
 
 This service is designed to run as a long-lived process (Render, Railway, VM). It is **not** intended for Vercel serverless functions.
 
@@ -84,7 +84,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | Variable | Required | Description | Example |
 |---|---|---|---|
 | `PORT` | No | HTTP port (default `5000`) | `5000` |
-| `MONGODB_URI` | Yes | MongoDB Atlas connection string | `mongodb+srv://user:pass@cluster.mongodb.net/GuruLagbe` |
+| `MONGODB_URI` | Yes | MongoDB Atlas connection string | `mongodb+srv://user:pass@cluster.mongodb.net/MentorLagbe` |
 | `CLIENT_URL` | Yes | Allowed CORS origin and Stripe redirect base | `http://localhost:3000` / Vercel URL |
 | `JWT_SECRET` | Yes | Must match the client's `JWT_SECRET` | 64 random characters |
 | `STRIPE_SECRET_KEY` | Yes | Stripe **test** secret key — never `sk_live_…` | `sk_test_…` |
